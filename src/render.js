@@ -1,4 +1,5 @@
 import {formatIntervals,duration,total,statusAt,nextChangeLabel,inIntervals,fmt,humanDate} from './lib.js';
+import {nextWaterChange} from './water-widget-model.js';
 
 export function fmtUpdated(ts,tz='Europe/Kyiv'){
   if(!ts)return null;const d=new Date(String(ts).replace(' ','T')+'Z');if(Number.isNaN(d.getTime()))return null;
@@ -84,15 +85,17 @@ export function publicText(today,tomorrow,todayData,tomorrowData,minute,todayUpd
 
 // The photo already carries the daily electricity schedule. Keep its companion
 // text focused on current status and planned water availability.
-export function waterPublicText(today,tomorrow,todayData,tomorrowData,minute,todayUpdated,tomorrowUpdated,manualWater=null,powerStatus=null){
+export function waterPublicText(today,tomorrow,todayData,tomorrowData,minute,todayUpdated,tomorrowUpdated,manualWater=null,powerStatus=null,waterRule=null){
   const scheduled=todayData?statusAt(todayData,minute).current:null;
   const known=status=>status&&['on','off'].includes(status.state);
+  const statusIcon=on=>on?'🟢':'🔴';
   const stateLabel=on=>`<b>${on?'є':'немає'}</b>`;
   let water='💧 Вода — <b>немає даних</b>';
   if(known(manualWater)){
     const stamp=manualWater.updatedLabel?` о ${manualWater.updatedLabel}`:'';
-    water=`💧 Вода ${stateLabel(manualWater.state==='on')} — вручну${stamp}`;
-  }else if(scheduled)water=`💧 Вода ${stateLabel(scheduled.water)} — за графіком`;
+    const on=manualWater.state==='on';
+    water=`💧 ${statusIcon(on)} ${on?'Вода':'Води'} ${stateLabel(on)} — вручну${stamp}`;
+  }else if(scheduled)water=`💧 ${statusIcon(scheduled.water)} ${scheduled.water?'Вода':'Води'} ${stateLabel(scheduled.water)} — за графіком`;
 
   let power='💡 Світло — <b>немає даних</b>';
   if(known(powerStatus)){
@@ -102,21 +105,45 @@ export function waterPublicText(today,tomorrow,todayData,tomorrowData,minute,tod
       const date=powerStatus.eventDate&&powerStatus.eventDate!==today?`${humanDate(powerStatus.eventDate)} `:'';
       source=`підтверджено ${date}о ${fmt(powerStatus.eventMinute)}`;
     }
-    power=`💡 Світло ${stateLabel(powerStatus.state==='on')} — ${source}`;
-  }else if(scheduled)power=`💡 Світло ${stateLabel(scheduled.power)} — за графіком`;
+    const on=powerStatus.state==='on';
+    power=`💡 ${statusIcon(on)} ${on?'Світло':'Світла'} ${stateLabel(on)} — ${source}`;
+  }else if(scheduled)power=`💡 ${statusIcon(scheduled.power)} ${scheduled.power?'Світло':'Світла'} ${stateLabel(scheduled.power)} — за графіком`;
 
   const dateLabel=date=>new Intl.DateTimeFormat('uk-UA',{timeZone:'UTC',day:'numeric',month:'long'}).format(new Date(date+'T12:00:00Z'));
   const waterDay=(label,date,data)=>{
-    const heading=`📅 <b>${label}, ${dateLabel(date)}</b>`;
+    const heading=`📅 <b>Вода ${label} · ${dateLabel(date)}</b>`;
     if(!data)return heading+'\n⏳ Графік ще не опублікований.';
-    const windows=data.water.length?data.water.map(([start,end])=>`${fmt(start)}–${fmt(end)}`).join('\n'):'За графіком води немає.';
-    return `${heading}\n${windows}\nРазом: <b>${duration(total(data.water))}</b>`;
+    const windows=data.water.length
+      ?data.water.map(([start,end])=>`${fmt(start)}–${fmt(end)} (${duration(end-start)})`).join('\n')
+      :'За графіком води немає.';
+    return `${heading}\n${windows}\n<b>Разом за графіком — ${duration(total(data.water))}</b>`;
   };
-  let text=`📍 <b>Чабани • вода та світло</b>\n\n<b>Зараз</b>\n${water}\n${power}`;
+  let text=`📍 <b>ЧАБАНИ | ВОДА ТА СВІТЛО</b>\n\n📡 <b>ПОТОЧНИЙ СТАН</b>\n${water}\n${power}`;
   if(todayData&&inIntervals(todayData.possible12||[],minute))text+='\n🟡 Можливі зміни подачі води через відключення світла.';
-  text+=`\n\n<b>💧 Коли є вода за графіком</b>\n\n${waterDay('Сьогодні',today,todayData)}`;
-  if(tomorrowData)text+=`\n\n${waterDay('Завтра',tomorrow,tomorrowData)}`;
-  return text+'\n\nℹ️ Фактична наявність води може відрізнятися від графіка.\n\n🔔 <b>Деталі й нагадування — у боті.</b>\n⚡ <b>Графік світла — на закріпленій картинці.</b>';
+
+  const change=nextWaterChange({water:todayData?.water??null},{water:tomorrowData?.water??null},minute);
+  if(change){
+    const [boundary,turnsOn]=change;
+    const tomorrowChange=boundary>=1440;
+    const when=`${tomorrowChange?'завтра ':''}о ${fmt(boundary%1440)}`;
+    if(turnsOn){
+      text+=`\n\n⏰ <b>Наступна подача води — ${when}</b>\nЗа графіком`;
+      const windows=tomorrowChange?tomorrowData.water:todayData.water;
+      const window=windows.find(([start])=>start===boundary%1440);
+      if(window&&window[1]<1440)text+=` до ${fmt(window[1])}`;
+    }else{
+      text+=`\n\n⏰ <b>Вода за графіком до ${tomorrowChange?'завтра, ':''}${fmt(boundary%1440)}</b>`;
+    }
+  }
+
+  text+=`\n\n${waterDay('сьогодні',today,todayData)}`;
+  if(tomorrowData)text+=`\n\n${waterDay('завтра',tomorrow,tomorrowData)}`;
+  if(waterRule?.intervals?.length){
+    const date=waterRule.effectiveDate&&waterRule.effectiveDate!=='0001-01-01'
+      ?` · з ${humanDate(waterRule.effectiveDate)}`:'';
+    text+=`\n\n🔋 <b>Резервний графік води${date}</b>\nДіє під час відключення світла в групі <b>1.2</b>\n<b>${formatIntervals(waterRule.intervals)}</b>`;
+  }
+  return text+'\n\nℹ️ Фактична наявність води може відрізнятися від графіка.\n\n⚡ <b>Графік світла 2.2 — на закріпленій картинці.</b>\n🔔 <b>Деталі й нагадування — у боті.</b>';
 }
 
 export function summaryText(label,date,a){
