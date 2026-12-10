@@ -15,11 +15,12 @@ const render=(today=a,tomorrow=b,water=null,power=null)=>waterPublicText('2026-1
 test('water companion shows daily windows and totals while keeping fact and schedule distinct',()=>{
   const text=render(a,b,null,{state:'on',source:'channel',eventDate:'2026-11-01',eventMinute:1190});
   assert.match(text,/Вода <b>є<\/b> — за графіком/);
+  assert.match(text,/Вода за графіком до 22:30/);
   assert.match(text,/Світло <b>є<\/b> — підтверджено о 19:50/);
-  assert.match(text,/Сьогодні, 1 листопада/);
-  assert.match(text,/00:00–14:00\n16:00–22:30\nРазом: <b>20 год 30 хв/);
-  assert.match(text,/Завтра, 2 листопада/);
-  assert.match(text,/00:00–09:00\n12:00–22:00\nРазом: <b>19 год/);
+  assert.match(text,/Вода сьогодні · 1 листопада/);
+  assert.match(text,/00:00–14:00 \(14 год\)\n16:00–22:30 \(6 год 30 хв\)\n<b>Разом за графіком — 20 год 30 хв/);
+  assert.match(text,/Вода завтра · 2 листопада/);
+  assert.match(text,/00:00–09:00 \(9 год\)\n12:00–22:00 \(10 год\)\n<b>Разом за графіком — 19 год/);
   assert.doesNotMatch(text,/За словами мешканців|Найкраще|⚡💧|1\.2|00:00–12:00/);
   const old=publicText('2026-11-01','2026-11-02',a,b,1200,null,null);
   assert.match(old,/Світло 2\.2/);
@@ -31,24 +32,34 @@ test('missing and empty schedules are distinct and actual observations survive m
   assert.match(noData,/Вода — <b>немає даних/);
   assert.match(noData,/Світло — <b>немає даних/);
   assert.match(noData,/Графік ще не опублікований/);
-  assert.doesNotMatch(noData,/Завтра|Разом:/);
+  assert.doesNotMatch(noData,/Вода завтра|Разом за графіком/);
   const noWater=render(day([],[[0,1440]]),null);
   assert.match(noWater,/За графіком води немає/);
-  assert.match(noWater,/Разом: <b>0 хв/);
+  assert.match(noWater,/Разом за графіком — 0 хв/);
   const actual=render(null,null,{state:'off',updatedLabel:'20:10'},
     {state:'on',source:'channel',eventDate:'2026-10-31',eventMinute:1190});
-  assert.match(actual,/Вода <b>немає<\/b> — вручну о 20:10/);
+  assert.match(actual,/Води <b>немає<\/b> — вручну о 20:10/);
   assert.match(actual,/Світло <b>є<\/b> — підтверджено 31\.10\.2026 о 19:50/);
   const manual=render(a,null,null,{state:'off',source:'manual',updatedLabel:'20:15'});
-  assert.match(manual,/Світло <b>немає<\/b> — вручну о 20:15/);
+  assert.match(manual,/Світла <b>немає<\/b> — вручну о 20:15/);
 });
 
 test('day rollover uses new dates and only shows tomorrow when its data exists',()=>{
   const next=waterPublicText('2026-11-02','2026-11-03',b,null,0,null,null);
-  assert.match(next,/Сьогодні, 2 листопада/);
-  assert.doesNotMatch(next,/1 листопада|Завтра|3 листопада/);
+  assert.match(next,/Вода сьогодні · 2 листопада/);
+  assert.doesNotMatch(next,/1 листопада|Вода завтра|3 листопада/);
   const uncertain=render({...a,possible12:[[1200,1230]]},null);
   assert.match(uncertain,/Можливі зміни подачі води/);
+});
+
+test('next water line follows the planned changes across midnight',()=>{
+  const at=(today,tomorrow,minute)=>waterPublicText('2026-12-10','2026-12-11',today,tomorrow,minute,null,null);
+  const evening=day([[0,840],[1080,1320]],[]);
+  assert.match(at(evening,null,900),/Наступна подача води — о 18:00<\/b>\nЗа графіком до 22:00/);
+  assert.match(at(evening,null,1080),/Вода за графіком до 22:00/);
+  assert.match(at(evening,b,1320),/Наступна подача води — завтра о 00:00/);
+  assert.doesNotMatch(at(evening,null,1320),/Наступна подача/);
+  assert.match(at(day([[0,1440]],[]),b,1320),/Вода за графіком до завтра, 09:00/);
 });
 
 test('automatic refresh edits the stored text message, skips unchanged content and picks up schedule and power changes',async t=>{
@@ -81,17 +92,18 @@ test('automatic refresh edits the stored text message, skips unchanged content a
   };
   t.after(()=>{globalThis.fetch=realFetch;});
   assert.equal((await refreshOnePublication(env,'-1001')).ok,true);
-  assert.match(requests[0].text,/Коли є вода за графіком/);
+  assert.match(requests[0].text,/Резервний графік води · з 15\.10\.2026/);
+  assert.match(requests[0].text,/06:00–09:00 · 12:00–14:00 · 18:00–22:00/);
   assert.equal(requests[0].message_id,111);
   assert.equal(requests[0].reply_markup.inline_keyboard.length,2);
   assert.equal((await refreshOnePublication(env,'-1001')).unchanged,true);
   assert.equal(requests.length,1);
   sqlite.prepare("UPDATE schedules SET intervals_json='[]' WHERE schedule_date=? AND group_name='1.2'").run(today);
   await refreshOnePublication(env,'-1001');
-  assert.match(requests.at(-1).text,/00:00–24:00\nРазом: <b>24 год/);
+  assert.match(requests.at(-1).text,/00:00–24:00 \(24 год\)\n<b>Разом за графіком — 24 год/);
   sqlite.prepare("UPDATE power_events SET state='off' WHERE event_date=?").run(today);
   await refreshOnePublication(env,'-1001');
-  assert.match(requests.at(-1).text,/Світло <b>немає<\/b> — підтверджено/);
+  assert.match(requests.at(-1).text,/Світла <b>немає<\/b> — підтверджено/);
   assert.ok(requests.every(r=>r.message_id===111));
   assert.equal(sqlite.prepare("SELECT photo_message_id FROM publications WHERE group_chat_id='-1001'").get().photo_message_id,1237);
   await refreshOnePublication(env,'-1002');

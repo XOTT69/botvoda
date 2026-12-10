@@ -1,5 +1,5 @@
 import {addDays,localNow} from './lib.js';
-import {loadDay,getManualWaterStatus,getEffectivePowerStatus} from './db.js';
+import {loadDay,getManualWaterStatus,getEffectivePowerStatus,getWaterRule} from './db.js';
 import {fmtUpdated,publicText,waterPublicText} from './render.js';
 import {tg,safeJson,send} from './telegram.js';
 import {getCommunityWaterReports,communityWaterLine} from './water-reports.js';
@@ -8,7 +8,17 @@ const TZ='Europe/Kyiv';
 const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 function publicKeyboard(username){return {inline_keyboard:[[{text:'🔔 Нагадування та актуальний графік',url:`https://t.me/${username}?start=chabany`}],[{text:'💧 Повідомити про воду',url:`https://t.me/${username}?start=water-report`}]]};}
 async function getBotChatRights(env,chatId,botId){const x=await safeJson(await tg(env,'getChatMember',{chat_id:chatId,user_id:botId}));return x?.ok?x.result:null;}
-export async function buildPublicText(env,publication=null){const n=localNow(),today=n.date,tomorrow=addDays(today,1),[a,b,manual,power,community]=await Promise.all([loadDay(env,today),loadDay(env,tomorrow),getManualWaterStatus(env),getEffectivePowerStatus(env),getCommunityWaterReports(env)]);const manualView={...manual,updatedLabel:fmtUpdated(manual?.updatedAt,TZ)};const powerView={...power,updatedLabel:fmtUpdated(power?.updatedAt,TZ)};const render=publication?.photo_message_id?waterPublicText:publicText;return render(today,tomorrow,a,b,n.minute,fmtUpdated(a?.updatedAt,TZ),fmtUpdated(b?.updatedAt,TZ),manualView,powerView,communityWaterLine(community));}
+export async function buildPublicText(env,publication=null){
+  const n=localNow(),today=n.date,tomorrow=addDays(today,1);
+  const [a,b,manual,power,community]=await Promise.all([
+    loadDay(env,today),loadDay(env,tomorrow),getManualWaterStatus(env),getEffectivePowerStatus(env),getCommunityWaterReports(env)
+  ]);
+  const manualView={...manual,updatedLabel:fmtUpdated(manual?.updatedAt,TZ)};
+  const powerView={...power,updatedLabel:fmtUpdated(power?.updatedAt,TZ)};
+  const args=[today,tomorrow,a,b,n.minute,fmtUpdated(a?.updatedAt,TZ),fmtUpdated(b?.updatedAt,TZ),manualView,powerView];
+  if(publication?.photo_message_id)return waterPublicText(...args,await getWaterRule(env,today));
+  return publicText(...args,communityWaterLine(community));
+}
 
 async function publishOrUpdateChart(env,row){
   if(env.SCHEDULE_CARD_ENABLED!=='on')return {ok:true,skipped:true,disabled:true};
