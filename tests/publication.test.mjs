@@ -6,6 +6,7 @@ import {waterPublicText,publicText} from '../src/render.js';
 import {availability,complement,addDays,localNow} from '../src/lib.js';
 import {ensureSchema} from '../src/db.js';
 import {refreshOnePublication} from '../src/publications.js';
+import worker from '../src/index.js';
 
 const day=(water,p22)=>({...availability(water,p22,[]),water,p22});
 const a=day([[0,840],[960,1350]],[[0,720],[1170,1440]]);
@@ -62,7 +63,7 @@ test('next water line follows the planned changes across midnight',()=>{
   assert.match(at(day([[0,1440]],[]),b,1320),/Вода за графіком до завтра, 09:00/);
 });
 
-test('automatic refresh edits the stored text message, skips unchanged content and picks up schedule and power changes',async t=>{
+async function publicationFixture(t){
   const sqlite=new DatabaseSync(':memory:');
   t.after(()=>sqlite.close());
   for(const file of ['0001_init.sql','0002_notifications.sql','0003_publications.sql'])
@@ -75,6 +76,11 @@ test('automatic refresh edits the stored text message, skips unchanged content a
       async run(){const r=sqlite.prepare(sql).run(...args);return {meta:{changes:Number(r.changes)}};}};
   }}};
   await ensureSchema(env);
+  return {sqlite,env};
+}
+
+test('automatic refresh edits the stored text message, skips unchanged content and picks up schedule and power changes',async t=>{
+  const {sqlite,env}=await publicationFixture(t);
   const today=localNow().date,tomorrow=addDays(today,1);
   const insert=sqlite.prepare("INSERT INTO schedules(chat_id,schedule_date,group_name,mode,intervals_json) VALUES('__GLOBAL__',?,?,'off',?)");
   for(const [date,off12,off22] of [[today,[[840,960],[1350,1440]],[[720,1170]]],
@@ -95,7 +101,9 @@ test('automatic refresh edits the stored text message, skips unchanged content a
   assert.match(requests[0].text,/Резервний графік води · з 15\.10\.2026/);
   assert.match(requests[0].text,/06:00–09:00 · 12:00–14:00 · 18:00–22:00/);
   assert.equal(requests[0].message_id,111);
-  assert.equal(requests[0].reply_markup.inline_keyboard.length,2);
+  assert.deepEqual(requests[0].reply_markup.inline_keyboard.flat().map(button=>button.url),[
+    'https://t.me/test_bot?start=chabany','https://t.me/test_bot?start=water-report'
+  ]);
   assert.equal((await refreshOnePublication(env,'-1001')).unchanged,true);
   assert.equal(requests.length,1);
   sqlite.prepare("UPDATE schedules SET intervals_json='[]' WHERE schedule_date=? AND group_name='1.2'").run(today);
@@ -110,4 +118,80 @@ test('automatic refresh edits the stored text message, skips unchanged content a
   assert.equal(requests.at(-1).message_id,222);
   assert.match(requests.at(-1).text,/Світло 2\.2/);
   assert.doesNotMatch(requests.at(-1).text,/на закріпленій картинці/);
+});
+
+test('public start, existing group links and legacy commands open their expected screens',async t=>{
+  const {sqlite,env}=await publicationFixture(t);
+  env.WATER_WIDGET_ENABLED='off';
+  const today=localNow().date;
+  const tomorrow=addDays(today,1);
+  const insert=sqlite.prepare("INSERT INTO schedules(chat_id,schedule_date,group_name,mode,intervals_json) VALUES('__GLOBAL__',?,?,'off',?)");
+  insert.run(today,'1.2','[]');
+  insert.run(tomorrow,'2.2','[[1080,1320]]');
+  const sendCalls=[];
+  const realFetch=globalThis.fetch;
+  globalThis.fetch=async(url,options)=>{
+    const method=url.split('/').at(-1);
+    assert.ok(['sendMessage','editMessageText','answerCallbackQuery'].includes(method),method);
+    sendCalls.push({method,...JSON.parse(options.body)});
+    return Response.json({ok:true});
+  };
+  t.after(()=>{globalThis.fetch=realFetch;});
+  const chat={id:123,type:'private'};
+  const from={id:123,first_name:'Тест'};
+  async function update(payload){
+    sendCalls.length=0;
+    const request=new Request('https://bot.test/telegram',{method:'POST',body:JSON.stringify(payload)});
+    assert.equal((await worker.fetch(request,env)).status,200);
+    return sendCalls.at(-1);
+  }
+  const message=text=>update({message:{chat,from,text}});
+  const callback=data=>update({callback_query:{id:'cb',from,data,message:{chat,message_id:42}}});
+
+  const home=await message('/start');
+  assert.match(home.text,/Чабани · вода та світло/);
+  assert.match(home.text,/Вода є.*за графіком/);
+  assert.match(home.text,/Поточний стан світла невідомий/);
+  assert.deepEqual(home.reply_markup.keyboard.flat().map(button=>button.text),[
+    '💧 Графік води','💡 Графік світла','🔔 Нагадування','📣 Повідомити про воду','🔄 Оновити статус','ℹ️ Допомога'
+  ]);
+  sqlite.prepare("INSERT INTO power_events(state,event_date,event_minute,source) VALUES('on',?,900,'channel')").run(addDays(today,-1));
+  const refreshed=await message('🔄 Оновити статус');
+  assert.match(refreshed.text,/Стан на/);
+  assert.match(refreshed.text,/Поточний стан світла невідомий/);
+  assert.match(refreshed.text,/Останнє підтвердження — світло з’явилося .* о 15:00/);
+
+  const water=await message('💧 Графік води');
+  assert.match(water.text,/00:00–24:00 \(24 год\)/);
+  assert.match(water.text,/світло для насосів/);
+  const nextWater=await callback('menu:water:tomorrow');
+  assert.equal(nextWater.method,'editMessageText');
+  assert.equal(nextWater.message_id,42);
+  assert.match(nextWater.text,/Графік води ще очікується/);
+
+  assert.match((await message('💡 Графік світла')).text,/Графік світла ще очікується/);
+  const power=await callback('menu:power:tomorrow');
+  assert.match(power.text,/18:00–22:00 \(4 год\)/);
+  assert.match(power.text,/Зі світлом — <b>20 год/);
+  assert.match((await callback('menu:home')).text,/Чабани · вода та світло/);
+
+  const settingsBefore=sqlite.prepare('SELECT * FROM notification_settings WHERE chat_id=?').get('123');
+  const reminders=await message('/start@chabanyvoda_bot chabany');
+  assert.match(reminders.text,/Персональні сповіщення/);
+  assert.equal(reminders.reply_markup.inline_keyboard.at(-1)[0].callback_data,'menu:home');
+  assert.deepEqual((await message('/notifications')).reply_markup,reminders.reply_markup);
+  assert.deepEqual((await message('🔔 Сповіщення')).reply_markup,reminders.reply_markup);
+  assert.deepEqual((await message('🔔 Нагадування')).reply_markup,reminders.reply_markup);
+  assert.deepEqual(sqlite.prepare('SELECT * FROM notification_settings WHERE chat_id=?').get('123'),settingsBefore);
+  const changed=await callback('n:l:15');
+  assert.match(changed.text,/Попереджати за: <b>15 хв/);
+  assert.equal(sqlite.prepare('SELECT lead_minutes FROM notification_settings WHERE chat_id=?').get('123').lead_minutes,15);
+
+  const report=await message('/start water-report');
+  assert.deepEqual(report.reply_markup.inline_keyboard[0].map(button=>button.callback_data),['wr:on','wr:off']);
+  assert.deepEqual((await message('📣 Повідомити про воду')).reply_markup,report.reply_markup);
+  assert.deepEqual((await message('/reportwater')).reply_markup,report.reply_markup);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM water_reports').get().count,0);
+  assert.match((await message('/dashboard')).text,/Чабани · вода/);
+  assert.match((await message('💧 Стан води')).text,/Чабани · вода/);
 });
