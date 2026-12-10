@@ -10,7 +10,8 @@ import {syncDtekSchedules} from './dtek-sync.js';
 import {getCommunityWaterReports,saveCommunityWaterReport,pruneCommunityWaterReports,communityWaterLine,reportTimeKyiv} from './water-reports.js';
 import {ensureWaterWidgetWebhook,sendWaterWidget,handleWaterWidgetQuery,getWaterWidgetDelivery} from './water-widget.js';
 
-const KB={keyboard:[[{text:'💧 Вода'}],[{text:'📅 Сьогодні'},{text:'🌅 Завтра'}],[{text:'📋 Графік'},{text:'🔔 Сповіщення'}],[{text:'💧 Стан води'},{text:'ℹ️ Допомога'}]],resize_keyboard:true,is_persistent:true};
+import {PUBLIC_KEYBOARD as KB,showPublicHome,showPublicSchedule} from './public-menu.js';
+
 const TZ='Europe/Kyiv';
 const escapeHtml=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 const isAdminUser=(id,env)=>Boolean(env.ADMIN_TELEGRAM_ID)&&String(id||'')===String(env.ADMIN_TELEGRAM_ID);
@@ -63,17 +64,33 @@ async function handle(up,env){
   }
 
   await ensureUser(env,chat);
-  const startMatch=text.match(/^\/start(?:@\w+)?(?:\s+(\S+))?/i);
-  const startSource=startMatch?(['chabany','water-report'].includes(startMatch[1])?'chabany':'direct'):null;
+  const startMatch=text.match(/^\/start(?:@\w+)?(?:\s+(\S+))?$/i);
+  const startLink=startMatch?.[1]?.toLowerCase();
+  const startSource=startMatch?(['chabany','water-report'].includes(startLink)?'chabany':'direct'):null;
   await trackUserProfile(env,m.from,startSource);
-  if(startMatch||text==='💧 Вода'||/^\/(dashboard|widget|waterapp)(?:@\w+)?$/i.test(text))return sendWaterWidget(env,chat,0,KB);
+  if(startLink==='water-report'||text==='📣 Повідомити про воду'||/^\/reportwater(?:@\w+)?$/i.test(text)){
+    return communityWaterMenu(env,chat);
+  }
+  if(startLink==='chabany'||['🔔 Нагадування','🔔 Сповіщення'].includes(text)||text==='/notifications'){
+    await markNotificationsTouched(env,chat);
+    return notifyMenu(env,chat);
+  }
+  if(startMatch||text==='🔄 Оновити статус')return showPublicHome(env,chat);
+  if(text==='💧 Графік води')return showPublicSchedule(env,chat,'water');
+  if(text==='💡 Графік світла')return showPublicSchedule(env,chat,'power');
+  if(['💧 Вода','💧 Стан води'].includes(text)||/^\/(dashboard|widget|waterapp|waterstatus)(?:@\w+)?$/i.test(text)){
+    return sendWaterWidget(env,chat,0,KB);
+  }
   if(text==='📅 Сьогодні'||text==='/today')return showDay(env,chat,localNow().date,true);
   if(text==='🌅 Завтра'||text==='/tomorrow')return showDay(env,chat,addDays(localNow().date,1),false);
   if(text==='📋 Графік'||text==='/schedule')return showRaw(env,chat,localNow().date);
-  if(text==='🔔 Сповіщення'||text==='/notifications'){await markNotificationsTouched(env,chat);return notifyMenu(env,chat);}
-  if(/^\/reportwater(?:@\w+)?$/i.test(text))return communityWaterMenu(env,chat);
-  if(text==='💧 Стан води'||/^\/waterstatus(?:@\w+)?$/i.test(text))return sendWaterWidget(env,chat,0,KB);
-  if(text==='ℹ️ Допомога'||text==='/help')return send(env,chat,'💧 /dashboard — інтерактивна картка води прямо в чаті: зараз, графік сьогодні/завтра, повідомлення мешканців. Потрібна актуальна версія Telegram.\n\n📌 У каналі — короткий актуальний статус.\n🔔 Тут — персональні нагадування та деталі.\n\nГрафіки ДТЕК оновлюються кожні 5 хвилин після підтвердження. Резервні години води керуються окремо.\n\nГрафік — прогноз, повідомлення — слова мешканців. Фактична наявність води у будинках може відрізнятися.\n\nАдміністратору: /admin. Текстові команди: /today, /tomorrow, /schedule.',{reply_markup:KB});
+  if(text==='ℹ️ Допомога'||text==='/help')return send(env,chat,
+    'ℹ️ <b>Як користуватися ботом</b>\n\n'+
+    '💧 <b>Графік води</b> — коли запланована подача сьогодні й завтра. Вода залежить від світла для насосів (група 1.2).\n'+
+    '💡 <b>Графік світла</b> — години відключень удома (група 2.2).\n'+
+    '🔔 <b>Нагадування</b> — виберіть, про що й коли попереджати.\n'+
+    '📣 <b>Повідомити про воду</b> — поділіться, чи є вода у вашому будинку.\n\n'+
+    'Графік показує планові години. Фактичний стан може відрізнятися.',{reply_markup:KB});
   if(/^\/syncdtek$/i.test(text)&&admin){
     try{
       const r=await syncDtekSchedules(env);
@@ -199,7 +216,8 @@ async function communityWaterMenu(env,chat,msgId=null){
     '\n\n<b>Як зараз у вас?</b>';
   const kb={inline_keyboard:[
     [{text:'💧 Вода є',callback_data:'wr:on'},{text:'🚱 Води немає',callback_data:'wr:off'}],
-    [{text:'🔄 Оновити повідомлення',callback_data:'wr:view'}]
+    [{text:'🔄 Оновити повідомлення',callback_data:'wr:view'}],
+    [{text:'⬅️ На головну',callback_data:'menu:home'}]
   ]};
   return msgId?edit(env,chat,msgId,text,kb):send(env,chat,text,{reply_markup:kb});
 }
@@ -400,6 +418,15 @@ async function replaceWithDay(env,chat,msgId,date){const a=await loadDay(env,dat
 
 async function callback(q,env){
   const chat=String(q.message?.chat?.id||'');if(!chat)return;const admin=isAdminUser(q.from?.id,env);if(q.message?.chat?.type!=='private')return answer(env,q.id);await ensureUser(env,chat);await trackUserProfile(env,q.from,null);const d=q.data||'';
+  if(d==='menu:home'){
+    await answer(env,q.id);
+    return showPublicHome(env,chat);
+  }
+  const schedule=d.match(/^menu:(water|power):(today|tomorrow)$/);
+  if(schedule){
+    await answer(env,q.id);
+    return showPublicSchedule(env,chat,schedule[1],schedule[2],q.message.message_id);
+  }
   if(d==='wr:view'){await answer(env,q.id);return communityWaterMenu(env,chat,q.message.message_id);}
   if(d==='wr:on'||d==='wr:off'){
     if(!q.from?.id)return answer(env,q.id,'Не можу визначити користувача');
