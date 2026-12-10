@@ -61,6 +61,24 @@ const scheduleButtons=(kind,day)=>({inline_keyboard:[
   [{text:'⬅️ На головну',callback_data:'menu:home'}]
 ]});
 
+function powerGroup(group,label,raw){
+  const row=raw.rows[group];
+  let text=`<b>Група ${group} · ${label}</b>`;
+  if(row){
+    const outages=normalize(row.intervals);
+    const minutesOff=total(outages);
+    text+=outages.length
+      ?`\n🔴 За графіком без світла\n${periodRows(outages)}`
+      :'\n🟢 За графіком світло є всю добу.';
+    text+=`\nЗі світлом — <b>${duration(DAY-minutesOff)}</b> · Без світла — <b>${duration(minutesOff)}</b>`;
+  }else{
+    text+='\n⏳ Графік світла ще очікується.';
+  }
+  const possible=raw.possible[group];
+  if(possible?.length)text+=`\n🟡 Можливі відключення · ${formatIntervals(possible)}`;
+  return text;
+}
+
 export async function showPublicSchedule(env,chat,kind,day='today',msgId=null){
   const today=localNow().date;
   const date=day==='tomorrow'?addDays(today,1):today;
@@ -81,19 +99,11 @@ export async function showPublicSchedule(env,chat,kind,day='today',msgId=null){
       text+=`\n\n🔋 <b>Резервні години води</b>\n${formatIntervals(data.fallback)}\nДіють, коли вимикають світло для насосів (група 1.2).`;
     }
   }else{
-    text=`💡 <b>Графік світла вдома · група 2.2</b>\n📅 ${label} · ${humanDate(date)}`;
-    const row=raw.rows['2.2'];
-    const outages=row?normalize(row.intervals):null;
-    if(!outages){
-      text+='\n\n⏳ Графік світла ще очікується.';
-    }else if(outages.length){
-      const minutesOff=total(outages);
-      text+=`\n\n🔴 <b>За графіком без світла</b>\n${periodRows(outages)}\n\nЗі світлом — <b>${duration(DAY-minutesOff)}</b>\nБез світла — <b>${duration(minutesOff)}</b>`;
-    }else{
-      text+='\n\n🟢 За графіком світло є всю добу.';
-    }
-    const possible=raw.possible['2.2'];
-    if(possible?.length)text+=`\n\n🟡 Можливі відключення · ${formatIntervals(possible)}`;
+    text=`💡 <b>Графік світла</b>\n📅 ${label} · ${humanDate(date)}\n\n`+
+      [
+        powerGroup('1.2','Світло для насосів',raw),
+        powerGroup('2.2','Світло вдома',raw)
+      ].join('\n\n');
   }
   const buttons=scheduleButtons(kind,day);
   return msgId?edit(env,chat,msgId,text,buttons):send(env,chat,text,{reply_markup:buttons});
