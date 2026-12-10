@@ -169,10 +169,26 @@ test('public start, existing group links and legacy commands open their expected
   assert.equal(nextWater.message_id,42);
   assert.match(nextWater.text,/Графік води ще очікується/);
 
-  assert.match((await message('💡 Графік світла')).text,/Графік світла ще очікується/);
+  const powerToday=await message('💡 Графік світла');
+  assert.match(powerToday.text,/Група 1\.2 · Світло для насосів<\/b>\n🟢 За графіком світло є всю добу./);
+  assert.match(powerToday.text,/Зі світлом — <b>24 год<\/b> · Без світла — <b>0 хв/);
+  assert.match(powerToday.text,/Група 2\.2 · Світло вдома<\/b>\n⏳ Графік світла ще очікується./);
+
+  const powerPartial=await callback('menu:power:tomorrow');
+  assert.match(powerPartial.text,/Група 1\.2 · Світло для насосів<\/b>\n⏳ Графік світла ще очікується./);
+  assert.match(powerPartial.text,/Група 2\.2 · Світло вдома<\/b>\n🔴 За графіком без світла\n18:00–22:00 \(4 год\)/);
+
+  insert.run(tomorrow,'1.2','[[360,540]]');
+  const insertPossible=sqlite.prepare('INSERT INTO schedule_possible(schedule_date,group_name,intervals_json) VALUES(?,?,?)');
+  insertPossible.run(tomorrow,'1.2','[[600,660]]');
+  insertPossible.run(tomorrow,'2.2','[[840,870]]');
   const power=await callback('menu:power:tomorrow');
-  assert.match(power.text,/18:00–22:00 \(4 год\)/);
-  assert.match(power.text,/Зі світлом — <b>20 год/);
+  assert.equal(power.message_id,42);
+  const [pumps,homePower]=power.text.split('\n\n').slice(1);
+  assert.match(pumps,/06:00–09:00 \(3 год\)\nЗі світлом — <b>21 год<\/b> · Без світла — <b>3 год<\/b>/);
+  assert.match(pumps,/Можливі відключення · 10:00–11:00/);
+  assert.match(homePower,/18:00–22:00 \(4 год\)\nЗі світлом — <b>20 год<\/b> · Без світла — <b>4 год<\/b>/);
+  assert.match(homePower,/Можливі відключення · 14:00–14:30/);
   assert.match((await callback('menu:home')).text,/Чабани · вода та світло/);
 
   const settingsBefore=sqlite.prepare('SELECT * FROM notification_settings WHERE chat_id=?').get('123');
