@@ -1,4 +1,4 @@
-import {formatIntervals,duration,total,statusAt,nextChangeLabel,inIntervals,fmt,humanDate} from './lib.js';
+import {WATER_POWER_GROUP,formatIntervals,duration,total,statusAt,nextChangeLabel,inIntervals,fmt,humanDate} from './lib.js';
 import {nextWaterChange} from './water-widget-model.js';
 
 export function fmtUpdated(ts,tz='Europe/Kyiv'){
@@ -17,7 +17,7 @@ export function nowBlock(a,minute,manualWater=null,powerStatus=null,currentDate=
   const actualPower=powerFact?powerFact.state==='on':s.current.power;
   const actualBoth=actualWater&&actualPower;
 
-  const poss12=inIntervals(a.possible12||[],minute),poss22=inIntervals(a.possible22||[],minute);
+  const possiblePump=inIntervals(a.pumpPossibleOutages||[],minute),poss22=inIntervals(a.possible22||[],minute);
 
   let waterLine;
   if(manualW){
@@ -46,7 +46,7 @@ export function nowBlock(a,minute,manualWater=null,powerStatus=null,currentDate=
   }
 
   let out=`📍 <b>ЗАРАЗ</b>\n${waterLine}\n${powerLine}`;
-  if(poss12||poss22){const x=[];if(poss12)x.push('1.2');if(poss22)x.push('2.2');out+=`\n🟡 Зараз діє зона можливого відключення: <b>${x.join(', ')}</b>`;}
+  if(possiblePump||poss22){const x=[];if(possiblePump)x.push(WATER_POWER_GROUP);if(poss22)x.push('2.2');out+=`\n🟡 Зараз діє зона можливого відключення: <b>${x.join(', ')}</b>`;}
   if(communityLine)out+='\n'+communityLine;
   return out;
 }
@@ -60,7 +60,7 @@ export function dayBlock(label,date,a,updated=null,compact=false){
   s+=`\n\n⚡💧 <b>Вода + світло — ${duration(total(a.both))}</b>\n${formatIntervals(a.both)}`;
   if(a.best)s+=`\n\n⭐ <b>Найкраще вікно</b>\n${formatIntervals([a.best])} — <b>${duration(a.best[1]-a.best[0])}</b>`;
   const uncertainty=[];
-  if(a.possible12?.length)uncertainty.push(`1.2: ${formatIntervals(a.possible12)}`);
+  if(a.pumpPossibleOutages?.length)uncertainty.push(`${WATER_POWER_GROUP}: ${formatIntervals(a.pumpPossibleOutages)}`);
   if(a.possible22?.length)uncertainty.push(`2.2: ${formatIntervals(a.possible22)}`);
   if(uncertainty.length)s+=`\n\n🟡 <b>Можливі відключення</b>\n${uncertainty.join('\n')}`;
   return s;
@@ -77,7 +77,7 @@ export function publicText(today,tomorrow,todayData,tomorrowData,minute,todayUpd
     if(a.best)x+=`\n⭐ Найкраще: ${formatIntervals([a.best])} (${duration(a.best[1]-a.best[0])})`;
     return x;
   };
-  let s=`📍 <b>Чабани • вода та світло</b>\n\n${nowBlock(todayData,minute,manualWater,powerStatus,today,communityLine)}\nℹ️ Вода залежить від світла групи <b>1.2</b>; якщо його немає — діє резервний графік.\n\n${compactDay('СЬОГОДНІ',today,todayData,todayUpdated)}`;
+  let s=`📍 <b>Чабани • вода та світло</b>\n\n${nowBlock(todayData,minute,manualWater,powerStatus,today,communityLine)}\nℹ️ Вода залежить від світла групи <b>${WATER_POWER_GROUP}</b>; якщо його немає — діє резервний графік.\n\n${compactDay('СЬОГОДНІ',today,todayData,todayUpdated)}`;
   if(tomorrowData)s+=`\n\n${compactDay('ЗАВТРА',tomorrow,tomorrowData,tomorrowUpdated)}`;
   s+=`\n\n🔔 <b>Деталі й нагадування — у боті.</b>`;
   return s;
@@ -122,7 +122,7 @@ export function waterPublicText(today,tomorrow,todayData,tomorrowData,minute,tod
     return `${heading}\n${windows}\n<b>Разом за графіком — ${duration(total(data.water))}</b>`;
   };
   let text=`📍 <b>ЧАБАНИ | ВОДА ТА СВІТЛО</b>\n\n📡 <b>ПОТОЧНИЙ СТАН</b>\n${water}\n${power}`;
-  if(todayData&&inIntervals(todayData.possible12||[],minute))text+='\n🟡 Можливі зміни подачі води через відключення світла.';
+  if(todayData&&inIntervals(todayData.pumpPossibleOutages||[],minute))text+='\n🟡 Можливі зміни подачі води через відключення світла.';
 
   const change=nextWaterChange({water:todayData?.water??null},{water:tomorrowData?.water??null},minute);
   if(change){
@@ -144,7 +144,7 @@ export function waterPublicText(today,tomorrow,todayData,tomorrowData,minute,tod
   if(waterRule?.intervals?.length){
     const date=waterRule.effectiveDate&&waterRule.effectiveDate!=='0001-01-01'
       ?` · з ${humanDate(waterRule.effectiveDate)}`:'';
-    text+=`\n\n🔋 <b>Резервний графік води${date}</b>\nДіє під час відключення світла в групі <b>1.2</b>\n<b>${formatIntervals(waterRule.intervals)}</b>`;
+    text+=`\n\n🔋 <b>Резервний графік води${date}</b>\nДіє під час відключення світла в групі <b>${WATER_POWER_GROUP}</b>\n<b>${formatIntervals(waterRule.intervals)}</b>`;
   }
   return text+'\n\nℹ️ Фактична наявність води може відрізнятися від графіка.\n\n⚡ <b>Графік світла 6.2 (лінія 2) — на закріпленій картинці.</b>\n🔔 <b>Деталі й нагадування — у боті.</b>';
 }
@@ -162,9 +162,9 @@ export function diffText(before,after,date){
   else if(before&&after){
     const fields=[['💧 Вода',before.water,after.water],['⚡ Світло 2.2',before.p22,after.p22],['⚡💧 Разом',before.both,after.both]];
     for(const [name,b,a] of fields){const d=total(a)-total(b);lines.push(`${name}: ${duration(total(b))} → <b>${duration(total(a))}</b>${d===0?'':` (${d>0?'+':'−'}${duration(Math.abs(d))})`}`);}
-    if(JSON.stringify(before.off12)!==JSON.stringify(after.off12))lines.push(`1.2 відключення: ${formatIntervals(before.off12)} → <b>${formatIntervals(after.off12)}</b>`);
+    if(JSON.stringify(before.pumpOutages)!==JSON.stringify(after.pumpOutages))lines.push(`${WATER_POWER_GROUP} відключення: ${formatIntervals(before.pumpOutages)} → <b>${formatIntervals(after.pumpOutages)}</b>`);
     if(JSON.stringify(before.off22)!==JSON.stringify(after.off22))lines.push(`2.2 відключення: ${formatIntervals(before.off22)} → <b>${formatIntervals(after.off22)}</b>`);
-    if(JSON.stringify(before.possible12||[])!==JSON.stringify(after.possible12||[]))lines.push(`🟡 1.2 можливі: ${formatIntervals(before.possible12||[])} → <b>${formatIntervals(after.possible12||[])}</b>`);
+    if(JSON.stringify(before.pumpPossibleOutages||[])!==JSON.stringify(after.pumpPossibleOutages||[]))lines.push(`🟡 ${WATER_POWER_GROUP} можливі: ${formatIntervals(before.pumpPossibleOutages||[])} → <b>${formatIntervals(after.pumpPossibleOutages||[])}</b>`);
     if(JSON.stringify(before.possible22||[])!==JSON.stringify(after.possible22||[]))lines.push(`🟡 2.2 можливі: ${formatIntervals(before.possible22||[])} → <b>${formatIntervals(after.possible22||[])}</b>`);
   }
   return lines.join('\n');

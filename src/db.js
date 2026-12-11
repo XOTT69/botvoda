@@ -1,4 +1,4 @@
-import {DEFAULT_WATER,complement,availability,localNow} from './lib.js';
+import {WATER_POWER_GROUP,DEFAULT_WATER,complement,availability,localNow} from './lib.js';
 
 export const GLOBAL_SCOPE='__GLOBAL__';
 
@@ -63,7 +63,7 @@ export async function ensureSchema(env){
 
 export async function ensureUser(env,chatId){
   await ensureSchema(env);
-  await env.DB.prepare('INSERT OR IGNORE INTO chats(chat_id) VALUES(?)').bind(String(chatId)).run();
+  await env.DB.prepare('INSERT OR IGNORE INTO chats(chat_id,water_group) VALUES(?,?)').bind(String(chatId),WATER_POWER_GROUP).run();
   await env.DB.prepare('INSERT OR IGNORE INTO notification_settings(chat_id) VALUES(?)').bind(String(chatId)).run();
 }
 
@@ -258,9 +258,9 @@ export async function setWaterIntervals(env,intervals,sourceText='',effectiveDat
 }
 
 export async function getRawDay(env,date){
-  const r=await env.DB.prepare(`SELECT group_name,intervals_json,created_at FROM schedules WHERE chat_id=? AND schedule_date=? AND group_name IN ('1.2','2.2','6.2')`).bind(GLOBAL_SCOPE,date).all();
+  const r=await env.DB.prepare(`SELECT group_name,intervals_json,created_at FROM schedules WHERE chat_id=? AND schedule_date=? AND group_name IN (?,'2.2','6.2')`).bind(GLOBAL_SCOPE,date,WATER_POWER_GROUP).all();
   const rows=Object.fromEntries((r.results||[]).map(x=>[x.group_name,{intervals:JSON.parse(x.intervals_json),created_at:x.created_at}]));
-  const p=await env.DB.prepare(`SELECT group_name,intervals_json,updated_at FROM schedule_possible WHERE schedule_date=? AND group_name IN ('1.2','2.2','6.2')`).bind(date).all();
+  const p=await env.DB.prepare(`SELECT group_name,intervals_json,updated_at FROM schedule_possible WHERE schedule_date=? AND group_name IN (?,'2.2','6.2')`).bind(date,WATER_POWER_GROUP).all();
   const possible=Object.fromEntries((p.results||[]).map(x=>[x.group_name,JSON.parse(x.intervals_json)]));
   return {rows,possible};
 }
@@ -268,18 +268,18 @@ export async function getRawDay(env,date){
 export async function loadDay(env,date){
   await ensureSchema(env);
   const {rows,possible}=await getRawDay(env,date);
-  if(!rows['1.2']||!rows['2.2'])return null;
+  if(!rows[WATER_POWER_GROUP]||!rows['2.2'])return null;
   const waterRule=await getWaterRule(env,date);
   const fallback=waterRule.intervals;
-  const p12=complement(rows['1.2'].intervals),p22=complement(rows['2.2'].intervals);
-  const a=availability(p12,p22,fallback);
+  const pumpPower=complement(rows[WATER_POWER_GROUP].intervals),p22=complement(rows['2.2'].intervals);
+  const a=availability(pumpPower,p22,fallback);
   const p62=rows['6.2']?complement(rows['6.2'].intervals):null;
-  return {...a,p12,p22,p62,off12:rows['1.2'].intervals,off22:rows['2.2'].intervals,possible12:possible['1.2']||[],possible22:possible['2.2']||[],waterRuleEffectiveDate:waterRule.effectiveDate,updatedAt:[rows['1.2'].created_at,rows['2.2'].created_at,waterRule.updatedAt].filter(Boolean).sort().at(-1)||null};
+  return {...a,pumpPower,p22,p62,pumpOutages:rows[WATER_POWER_GROUP].intervals,off22:rows['2.2'].intervals,pumpPossibleOutages:possible[WATER_POWER_GROUP]||[],possible22:possible['2.2']||[],waterRuleEffectiveDate:waterRule.effectiveDate,updatedAt:[rows[WATER_POWER_GROUP].created_at,rows['2.2'].created_at,waterRule.updatedAt].filter(Boolean).sort().at(-1)||null};
 }
 
 export async function snapshotDate(env,date){
   const raw=await getRawDay(env,date);const water=await getWaterIntervals(env,date);
-  return {date,groups:{'1.2':raw.rows['1.2']?.intervals??null,'2.2':raw.rows['2.2']?.intervals??null},possible:{'1.2':raw.possible['1.2']||[],'2.2':raw.possible['2.2']||[]},water};
+  return {date,groups:{[WATER_POWER_GROUP]:raw.rows[WATER_POWER_GROUP]?.intervals??null,'2.2':raw.rows['2.2']?.intervals??null},possible:{[WATER_POWER_GROUP]:raw.possible[WATER_POWER_GROUP]||[],'2.2':raw.possible['2.2']||[]},water};
 }
 
 export async function saveHistory(env,date,action,summary=''){
@@ -298,7 +298,8 @@ export async function restoreHistory(env,id){
     if(snap.water)await setWaterIntervals(env,snap.water,'rollback',date);
   }else{
     await saveHistory(env,date,'before_schedule_rollback','Стан графіка перед відкатом');
-    for(const g of ['1.2','2.2']){
+    for(const g of [WATER_POWER_GROUP,'2.2']){
+      if(!Object.hasOwn(snap.groups??{},g))continue; // Older snapshots have no data for the new group.
       if(snap.groups[g])await saveScheduleGroup(env,date,g,snap.groups[g],snap.possible?.[g]||[],'rollback');
       else {await env.DB.prepare('DELETE FROM schedules WHERE chat_id=? AND schedule_date=? AND group_name=?').bind(GLOBAL_SCOPE,date,g).run();await env.DB.prepare('DELETE FROM schedule_possible WHERE schedule_date=? AND group_name=?').bind(date,g).run();}
     }

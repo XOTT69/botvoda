@@ -126,7 +126,7 @@ export async function publishScheduleCard(env,row){
   const target=selectCardTarget(linked.results||[],env.SCHEDULE_CARD_CHAT_ID);
   if(String(row.group_chat_id)!==target)return {ok:true,skipped:true,otherChat:true};
   const now=new Date(),today=localNow(now,'Europe/Kyiv').date;
-  // Use confirmed 6.2 directly: the water subgroup 1.2 must not decide
+  // Use confirmed 6.2 directly: the pump subgroup must not decide
   // whether a valid power timetable can appear in this card.
   const [a,b]=await Promise.all([getRawDay(env,today),getRawDay(env,addDays(today,1))]);
   const payload=cardPayload(a.rows['6.2']?.intervals??null,b.rows['6.2']?.intervals??null,now);

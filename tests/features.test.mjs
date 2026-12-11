@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {parsePowerMessage,complement,availability,statusAt,nextChangeLabel,buildEvents} from '../src/lib.js';
 const t=`💡Графік відключення світла на завтра.
 📆П'ятниця 09.10.2026
-💡Підгрупа 1.2 відключення:
+💡Підгрупа 3.1 відключення:
 ❌з 08:00 до 10:00
 🟡 можливе відключення з 14:00 до 16:00
 💡Підгрупа 2.2 відключення:

@@ -7,7 +7,7 @@ import {
 const changed=`❗️ Зміни у графіку на сьогодні
 Четвер, 08.10.2026
 
-💡 Підгрупа 1.2 відключення:
+💡 Підгрупа 3.1 відключення:
 Було:
 ❌ з 21:00 до 24:00
 Стало:
@@ -36,7 +36,7 @@ assert.equal(formatIntervals(a.both),'04:00–10:30 · 17:30–21:00');
 const possible=`💡 Графік відключення світла на завтра.
 📆П'ятниця 09.10.2026
 
-💡Підгрупа 1.2 відключення:
+💡Підгрупа 3.1 відключення:
 ❌ з 10:00 до 12:00
 🟡 можливе відключення з 16:00 до 18:00
 💡Підгрупа 2.2 відключення:
@@ -76,7 +76,8 @@ const fullTomorrow=`💡Графік відключення світла на з
 ❌з 15:00 до 18:00`;
 const pf=parsePowerMessage(fullTomorrow);
 assert.equal(pf.kind,'full');
-assert.deepEqual(pf.items.find(x=>x.group==='1.2').intervals,[[1260,1440]]);
+assert.deepEqual(pf.items.find(x=>x.group==='3.1').intervals,[[900,1080]]);
+assert.ok(!pf.items.some(x=>x.group==='1.2'));
 assert.deepEqual(pf.items.find(x=>x.group==='2.2').intervals,[[0,240],[1260,1440]]);
 
 const partialChange=`❗️ Зміни у графіку на сьогодні
@@ -128,8 +129,8 @@ const forwardedDtek = `💡Оновлений графік відключенн�
 const forwardedParsed = parsePowerMessage(forwardedDtek);
 assert.equal(forwardedParsed?.date, '2026-10-16');
 assert.equal(forwardedParsed.kind, 'full');
-assert.deepEqual(forwardedParsed.items.find(x => x.group === '1.2').intervals,
-  [[570,690], [1080,1320]]);
+assert.deepEqual(forwardedParsed.items.find(x => x.group === '3.1').intervals,
+  [[660,900]]);
 assert.deepEqual(forwardedParsed.items.find(x => x.group === '2.2').intervals,
   [[540,900], [1080,1320]]);
 

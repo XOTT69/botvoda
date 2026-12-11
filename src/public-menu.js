@@ -1,5 +1,5 @@
 import {getEffectivePowerStatus,getRawDay,getWaterRule} from './db.js';
-import {DAY,addDays,duration,fmt,formatIntervals,humanDate,inIntervals,localNow,normalize,total} from './lib.js';
+import {WATER_POWER_GROUP,DAY,addDays,duration,fmt,formatIntervals,humanDate,inIntervals,localNow,normalize,total} from './lib.js';
 import {fmtUpdated} from './render.js';
 import {edit,send} from './telegram.js';
 import {communityWaterLine} from './water-reports.js';
@@ -96,12 +96,12 @@ export async function showPublicSchedule(env,chat,kind,day='today',msgId=null){
     }
     if(data.possible.length)text+=`\n\n🟡 Можливі зміни подачі води · ${formatIntervals(data.possible)}`;
     if(data.fallback.length){
-      text+=`\n\n🔋 <b>Резервні години води</b>\n${formatIntervals(data.fallback)}\nДіють, коли вимикають світло для насосів (група 1.2).`;
+      text+=`\n\n🔋 <b>Резервні години води</b>\n${formatIntervals(data.fallback)}\nДіють, коли вимикають світло для насосів (група ${WATER_POWER_GROUP}).`;
     }
   }else{
     text=`💡 <b>Графік світла</b>\n📅 ${label} · ${humanDate(date)}\n\n`+
       [
-        powerGroup('1.2','Світло для насосів',raw),
+        powerGroup(WATER_POWER_GROUP,'Світло для насосів',raw),
         powerGroup('2.2','Лінія 1',raw),
         powerGroup('6.2','Лінія 2',raw)
       ].join('\n\n');

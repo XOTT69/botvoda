@@ -1,6 +1,6 @@
 export {ScheduleCardRenderer} from './schedule-card-object.js';
 import {previewResponse} from './schedule-card-preview.js';
-import {parsePowerMessage,extractIntervals,normalize,complement,availability,total,formatIntervals,duration,fmt,addDays,localNow,humanDate} from './lib.js';
+import {WATER_POWER_GROUP,parsePowerMessage,extractIntervals,normalize,complement,availability,total,formatIntervals,duration,fmt,addDays,localNow,humanDate} from './lib.js';
 import {ensureSchema,ensureUser,getSetting,setSetting,getManualWaterStatus,setManualWaterStatus,getManualPowerStatus,setManualPowerStatus,recordChannelPowerEvent,getEffectivePowerStatus,getPowerEvents,powerDayStats,getWaterIntervals,setWaterIntervals,getRawDay,loadDay,saveHistory,restoreHistory,saveScheduleGroup,createPending,getPending,deletePending,logChange,recentChanges,recentHistory,trackUserProfile,markNotificationsTouched,analyticsOverview,analyticsUsers,analyticsActivity} from './db.js';
 import {fmtUpdated,nowBlock,dayBlock,diffText} from './render.js';
 import {send,edit,answer,setupWebhook,webhookInfo,webhookSecret} from './telegram.js';
@@ -86,8 +86,8 @@ async function handle(up,env){
   if(text==='📋 Графік'||text==='/schedule')return showRaw(env,chat,localNow().date);
   if(text==='ℹ️ Допомога'||text==='/help')return send(env,chat,
     'ℹ️ <b>Як користуватися ботом</b>\n\n'+
-    '💧 <b>Графік води</b> — коли запланована подача сьогодні й завтра. Вода залежить від світла для насосів (група 1.2).\n'+
-    '💡 <b>Графік світла</b> — години відключень удома (група 2.2).\n'+
+    `💧 <b>Графік води</b> — коли запланована подача сьогодні й завтра. Вода залежить від світла для насосів (група ${WATER_POWER_GROUP}).\n`+
+    '💡 <b>Графік світла</b> — години відключень для насосів і двох ліній будинку.\n'+
     '🔔 <b>Нагадування</b> — виберіть, про що й коли попереджати.\n'+
     '📣 <b>Повідомити про воду</b> — поділіться, чи є вода у вашому будинку.\n\n'+
     'Графік показує планові години. Фактичний стан може відрізнятися.',{reply_markup:KB});
@@ -100,7 +100,7 @@ async function handle(up,env){
         '✅ Оновлено: '+dates(r.updated)+'\n'+
         '🔁 Без змін: '+dates(r.unchanged)+'\n'+
         '⏳ Чекаємо підтвердження: '+dates(r.missing)+'\n\n'+
-        '💧 Вода: підгрупа 1.2\n⚡ Світло: підгрупа 2.2');
+        `💧 Вода: підгрупа ${WATER_POWER_GROUP}\n⚡ Світло: лінія 1 — 2.2, лінія 2 — 6.2`);
     }catch(e){
       return send(env,chat,'❌ Помилка синхронізації ДТЕК: <code>'+
         escapeHtml(String(e?.message||e))+'</code>');
@@ -115,7 +115,7 @@ async function handle(up,env){
   if(waterMessage){if(!admin)return readOnly(env,chat);const xs=extractIntervals(text);if(xs.length)return previewWater(env,chat,xs,text);}
   const p=parsePowerMessage(text);
   if(p){if(!admin)return readOnly(env,chat);return previewPower(env,chat,p,text);}
-  if(admin&&text.length>20)return send(env,chat,'⚠️ Не вдалося розпізнати графік. Перевір дату та наявність блоків груп 1.2 / 2.2.',{reply_markup:KB});
+  if(admin&&text.length>20)return send(env,chat,`⚠️ Не вдалося розпізнати графік. Перевір дату та наявність блоків груп ${WATER_POWER_GROUP} / 2.2.`,{reply_markup:KB});
 }
 
 function parseChannelPowerFact(text='',telegramDate=null){
@@ -155,26 +155,26 @@ async function ingestChannelPowerEvent(env,m,text){
 async function readOnly(env,chat){return send(env,chat,'ℹ️ Оновлювати графік може тільки адміністратор. Вам доступні перегляд і персональні нагадування.',{reply_markup:KB});}
 
 async function projectedDay(env,p){
-  const raw=await getRawDay(env,p.date),groups={'1.2':raw.rows['1.2']?.intervals??null,'2.2':raw.rows['2.2']?.intervals??null},possible={'1.2':raw.possible['1.2']||[],'2.2':raw.possible['2.2']||[]};
+  const raw=await getRawDay(env,p.date),groups={[WATER_POWER_GROUP]:raw.rows[WATER_POWER_GROUP]?.intervals??null,'2.2':raw.rows['2.2']?.intervals??null},possible={[WATER_POWER_GROUP]:raw.possible[WATER_POWER_GROUP]||[],'2.2':raw.possible['2.2']||[]};
   for(const item of p.items){groups[item.group]=normalize(item.intervals);possible[item.group]=normalize(item.possibleIntervals||[]);}
-  if(!groups['1.2']||!groups['2.2'])return null;
-  const fallback=await getWaterIntervals(env,p.date),p12=complement(groups['1.2']),p22=complement(groups['2.2']),a=availability(p12,p22,fallback);
-  return {...a,p12,p22,off12:groups['1.2'],off22:groups['2.2'],possible12:possible['1.2'],possible22:possible['2.2']};
+  if(!groups[WATER_POWER_GROUP]||!groups['2.2'])return null;
+  const fallback=await getWaterIntervals(env,p.date),pumpPower=complement(groups[WATER_POWER_GROUP]),p22=complement(groups['2.2']),a=availability(pumpPower,p22,fallback);
+  return {...a,pumpPower,p22,pumpOutages:groups[WATER_POWER_GROUP],off22:groups['2.2'],pumpPossibleOutages:possible[WATER_POWER_GROUP],possible22:possible['2.2']};
 }
 function validatePower(p,projected,today){
   const warnings=[];
   if(p.date<today)warnings.push('Дата графіка вже минула — публікацію заблоковано.');
   if(p.date>addDays(today,7))warnings.push('Дата графіка більш ніж на 7 днів уперед — перевір дату.');
   if(p.kind==='full'&&p.items.length<2)warnings.push('У повному графіку знайдено не обидві потрібні групи.');
-  if(!projected)warnings.push('Немає повної пари 1.2 + 2.2 для розрахунку.');
+  if(!projected)warnings.push(`Немає повної пари ${WATER_POWER_GROUP} + 2.2 для розрахунку.`);
   for(const item of p.items)if(total(item.intervals)>=1380)warnings.push(`Група ${item.group}: відключення майже на всю добу — перевір дані.`);
   return warnings;
 }
 async function previewPower(env,chat,p,sourceText){
   const today=localNow().date,before=await loadDay(env,p.date),after=await projectedDay(env,p),warnings=validatePower(p,after,today),auto=await getSetting(env,'auto_publish','0'),payload={type:'power',date:p.date,kind:p.kind,items:p.items,sourceText};
   if(before&&after){
-    const beforeState=JSON.stringify([before.off12,before.off22,before.possible12||[],before.possible22||[]]);
-    const afterState=JSON.stringify([after.off12,after.off22,after.possible12||[],after.possible22||[]]);
+    const beforeState=JSON.stringify([before.pumpOutages,before.off22,before.pumpPossibleOutages||[],before.possible22||[]]);
+    const afterState=JSON.stringify([after.pumpOutages,after.off22,after.pumpPossibleOutages||[],after.possible22||[]]);
     if(beforeState===afterState)warnings.push('Новий графік не змінює поточні дані.');
   }
   let preview=after?diffText(before,after,p.date):`⚠️ <b>Не можу повністю порахувати ${humanDate(p.date)}</b>`;
@@ -201,11 +201,15 @@ async function publishPending(env,chat,id,auto=false){
   if(payload.type==='water'){
     await saveHistory(env,payload.date||localNow().date,'water_update','Оновлення резервного графіка води');await setWaterIntervals(env,payload.intervals,payload.sourceText||'',payload.date||localNow().date);const summary=`💧 Резервний графік води з ${humanDate(payload.date||localNow().date)}: ${formatIntervals(payload.intervals)}`;await logChange(env,null,summary);await deletePending(env,id);await refreshPublications(env,true);return send(env,chat,`✅ Опубліковано.\n${summary}`,{reply_markup:KB});
   }
+  if(payload.items.some(item=>item.group!==WATER_POWER_GROUP&&item.group!=='2.2')){
+    await deletePending(env,id);
+    return send(env,chat,`⚠️ Підгрупу насосів змінено на ${WATER_POWER_GROUP}. Перешли актуальний графік.`);
+  }
   const before=await loadDay(env,payload.date);await saveHistory(env,payload.date,'schedule_update','Перед оновленням графіка');for(const item of payload.items)await saveScheduleGroup(env,payload.date,item.group,item.intervals,item.possibleIntervals||[],payload.sourceText||'');const after=await loadDay(env,payload.date),summary=diffText(before,after,payload.date);await logChange(env,payload.date,summary.replace(/<[^>]+>/g,''));await deletePending(env,id);await refreshPublications(env,true);return send(env,chat,`✅ <b>Опубліковано</b>${auto?' автоматично':''}.\n📌 Закріплене табло синхронізовано.\n\n${summary}`,{reply_markup:KB});
 }
 
 async function showDay(env,chat,date,withNow){const a=await loadDay(env,date);if(!a)return send(env,chat,`📅 <b>${humanDate(date)}</b>\nГрафік ще не завантажено.`,{reply_markup:KB});const now=localNow(),[manual,power,community]=await Promise.all([getManualWaterStatus(env),getEffectivePowerStatus(env),withNow&&date===now.date?getCommunityWaterReports(env):Promise.resolve(null)]),manualView={...manual,updatedLabel:fmtUpdated(manual?.updatedAt,TZ)},powerView={...power,updatedLabel:fmtUpdated(power?.updatedAt,TZ)};let s=withNow&&date===now.date?`${nowBlock(a,now.minute,manualView,powerView,now.date,communityWaterLine(community))}\n\n`:'';s+=dayBlock(date===now.date?'СЬОГОДНІ':'ЗАВТРА',date,a,fmtUpdated(a.updatedAt,TZ));return send(env,chat,s,{reply_markup:KB});}
-async function showRaw(env,chat,date){const a=await loadDay(env,date);if(!a)return send(env,chat,'Графік ще не завантажено.',{reply_markup:KB});let s=`📋 <b>${humanDate(date)}</b>\n1.2 відключення: ${formatIntervals(a.off12)}\n2.2 відключення: ${formatIntervals(a.off22)}`;if(a.possible12.length||a.possible22.length)s+=`\n\n🟡 Можливі:\n1.2: ${formatIntervals(a.possible12)}\n2.2: ${formatIntervals(a.possible22)}`;return send(env,chat,s,{reply_markup:KB});}
+async function showRaw(env,chat,date){const a=await loadDay(env,date);if(!a)return send(env,chat,'Графік ще не завантажено.',{reply_markup:KB});let s=`📋 <b>${humanDate(date)}</b>\n${WATER_POWER_GROUP} відключення: ${formatIntervals(a.pumpOutages)}\n2.2 відключення: ${formatIntervals(a.off22)}`;if(a.pumpPossibleOutages.length||a.possible22.length)s+=`\n\n🟡 Можливі:\n${WATER_POWER_GROUP}: ${formatIntervals(a.pumpPossibleOutages)}\n2.2: ${formatIntervals(a.possible22)}`;return send(env,chat,s,{reply_markup:KB});}
 
 async function communityWaterMenu(env,chat,msgId=null){
   const stats=await getCommunityWaterReports(env),last=reportTimeKyiv(stats.latestAt);

@@ -8,7 +8,7 @@ const DATE='2026-10-16', TOMORROW='2026-10-17';
 const now=new Date('2026-10-16T12:00:00Z');
 function groups(one=[[360,540]],two=[[600,720]],line2=[[840,1170]]) {
   return Object.fromEntries(GROUPS.map(g=>[
-    g,g==='1.2'?one:g==='2.2'?two:g==='6.2'?line2:[]
+    g,g==='3.1'?one:g==='2.2'?two:g==='6.2'?line2:[]
   ]));
 }
 function snapshot(today=groups(),tomorrow=groups([[0,60]],[[1080,1320]])) {
@@ -48,7 +48,7 @@ class FakeD1 {
           },
           async all(){
             if(sql.includes('FROM schedules')){
-              return {results:['1.2','2.2','6.2'].filter(g=>
+              return {results:['3.1','2.2','6.2'].filter(g=>
                 db.schedules.has(v[1]+':'+g)
               ).map(g=>({
                 group_name:g,
@@ -100,7 +100,7 @@ const run=(env,data)=>syncDtekSchedules(env,{now,fetcher:server(data),logger:sil
 assert.equal(DTEK_STATE_URL,
   'https://raw.githubusercontent.com/XOTT69/dtek/main/state/publications.json');
 assert.deepEqual(decodeDtekSnapshot(snapshot(),DATE),{
-  '1.2':[[360,540]],'2.2':[[600,720]],'6.2':[[840,1170]]
+  '3.1':[[360,540]],'2.2':[[600,720]],'6.2':[[840,1170]]
 });
 {
   const state=snapshot();
@@ -110,15 +110,15 @@ assert.deepEqual(decodeDtekSnapshot(snapshot(),DATE),{
   };
   // New verified feed wins over the old correction baseline.
   assert.deepEqual(decodeDtekSnapshot(state,DATE),{
-    '1.2':[[480,660]],'2.2':[[1080,1320]],'6.2':[[840,1170]]
+    '3.1':[[480,660]],'2.2':[[1080,1320]],'6.2':[[840,1170]]
   });
   const e=makeEnv();
   const imported=await run(e,state);
   assert.deepEqual(imported.updated,[DATE,TOMORROW]);
-  assert.equal(e.DB.schedules.get(DATE+':1.2'),'[[480,660]]');
+  assert.equal(e.DB.schedules.get(DATE+':3.1'),'[[480,660]]');
   assert.equal(e.DB.schedules.get(TOMORROW+':2.2'),'[[1260,1440]]');
 }
-assert.equal(decodeDtekSnapshot({scheduleSnapshots:{[DATE]:{'1.2':[[0,60]],'2.2':[]}}},DATE),null);
+assert.equal(decodeDtekSnapshot({scheduleSnapshots:{[DATE]:{'3.1':[[0,60]],'2.2':[]}}},DATE),null);
 assert.equal(decodeDtekSnapshot(snapshot(groups([[720,600]])),DATE),null);
 assert.equal(decodeDtekSnapshot(snapshot(groups([[15,60]])),DATE),null);
 assert.equal(decodeDtekSnapshot(snapshot(groups([[-30,60]])),DATE),null);
@@ -136,11 +136,11 @@ assert.equal(decodeDtekSnapshot(snapshot(groups([[0,60],[30,90]])),DATE),null);
     updated:[DATE,TOMORROW],unchanged:[],missing:[]
   });
   assert.equal(env.DB.changes.length,2);
-  assert.equal(env.DB.schedules.get(DATE+':1.2'),'[[360,540]]');
+  assert.equal(env.DB.schedules.get(DATE+':3.1'),'[[360,540]]');
   assert.equal(env.DB.schedules.get(DATE+':2.2'),'[[600,720]]');
   assert.equal(env.DB.schedules.get(DATE+':6.2'),'[[840,1170]]');
-  assert.equal(env.DB.schedules.get(TOMORROW+':1.2'),'[[0,60]]');
-  assert.equal(env.DB.possible.get(DATE+':1.2'),'[]');
+  assert.equal(env.DB.schedules.get(TOMORROW+':3.1'),'[[0,60]]');
+  assert.equal(env.DB.possible.get(DATE+':3.1'),'[]');
 
   const second=await run(env,snapshot());
   assert.deepEqual(second.updated,[]);
@@ -154,7 +154,7 @@ assert.equal(decodeDtekSnapshot(snapshot(groups([[0,60],[30,90]])),DATE),null);
   const revised=await run(env,snapshot(groups([[360,600]],[[660,780]])));
   assert.deepEqual(revised.updated,[DATE]);
   assert.equal(env.DB.batches,3);
-  assert.equal(env.DB.schedules.get(DATE+':1.2'),'[[360,600]]');
+  assert.equal(env.DB.schedules.get(DATE+':3.1'),'[[360,600]]');
   assert.equal(env.DB.history.length,3);
 }
 {
@@ -195,11 +195,11 @@ assert.equal(decodeDtekSnapshot(snapshot(groups([[0,60],[30,90]])),DATE),null);
   // snapshot just because its hash was already cached in app_settings.
   const env=makeEnv();
   await run(env,snapshot());
-  env.DB.schedules.set(DATE+':1.2','[[60,120]]');
+  env.DB.schedules.set(DATE+':3.1','[[60,120]]');
   const repaired=await run(env,snapshot());
   assert.deepEqual(repaired.updated,[DATE]);
   assert.deepEqual(repaired.unchanged,[TOMORROW]);
-  assert.equal(env.DB.schedules.get(DATE+':1.2'),'[[360,540]]');
+  assert.equal(env.DB.schedules.get(DATE+':3.1'),'[[360,540]]');
   assert.equal(env.DB.batches,3);
 }
 console.log('DTEK sync tests passed');
