@@ -19,7 +19,7 @@ function fixture(){
 
 test('only today without confirmed tomorrow; explicit empty outages mean all-day planned light',()=>{
   const a=cardPayload([],null,now);assert.equal(a.tomorrow,null);
-  const svg=scheduleCardSvg(a);assert.doesNotMatch(svg,/Завтра/);assert.match(svg,/00:00 — 24:00/);
+  const svg=scheduleCardSvg(a);assert.doesNotMatch(svg,/Завтра/);assert.match(svg,/00:00 — 24:00/);assert.match(svg,/Лінія 2 · Графік 6\.2/);
   const b=cardPayload(null,[],now);assert.equal(b.tomorrow,'2026-11-01');
   assert.match(scheduleCardSvg(b),/Графік ще не опублікований/);
   assert.match(scheduleCardSvg(b),/Завтра/);

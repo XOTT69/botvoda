@@ -258,9 +258,9 @@ export async function setWaterIntervals(env,intervals,sourceText='',effectiveDat
 }
 
 export async function getRawDay(env,date){
-  const r=await env.DB.prepare(`SELECT group_name,intervals_json,created_at FROM schedules WHERE chat_id=? AND schedule_date=? AND group_name IN ('1.2','2.2')`).bind(GLOBAL_SCOPE,date).all();
+  const r=await env.DB.prepare(`SELECT group_name,intervals_json,created_at FROM schedules WHERE chat_id=? AND schedule_date=? AND group_name IN ('1.2','2.2','6.2')`).bind(GLOBAL_SCOPE,date).all();
   const rows=Object.fromEntries((r.results||[]).map(x=>[x.group_name,{intervals:JSON.parse(x.intervals_json),created_at:x.created_at}]));
-  const p=await env.DB.prepare(`SELECT group_name,intervals_json,updated_at FROM schedule_possible WHERE schedule_date=? AND group_name IN ('1.2','2.2')`).bind(date).all();
+  const p=await env.DB.prepare(`SELECT group_name,intervals_json,updated_at FROM schedule_possible WHERE schedule_date=? AND group_name IN ('1.2','2.2','6.2')`).bind(date).all();
   const possible=Object.fromEntries((p.results||[]).map(x=>[x.group_name,JSON.parse(x.intervals_json)]));
   return {rows,possible};
 }
@@ -273,7 +273,8 @@ export async function loadDay(env,date){
   const fallback=waterRule.intervals;
   const p12=complement(rows['1.2'].intervals),p22=complement(rows['2.2'].intervals);
   const a=availability(p12,p22,fallback);
-  return {...a,p12,p22,off12:rows['1.2'].intervals,off22:rows['2.2'].intervals,possible12:possible['1.2']||[],possible22:possible['2.2']||[],waterRuleEffectiveDate:waterRule.effectiveDate,updatedAt:[rows['1.2'].created_at,rows['2.2'].created_at,waterRule.updatedAt].filter(Boolean).sort().at(-1)||null};
+  const p62=rows['6.2']?complement(rows['6.2'].intervals):null;
+  return {...a,p12,p22,p62,off12:rows['1.2'].intervals,off22:rows['2.2'].intervals,possible12:possible['1.2']||[],possible22:possible['2.2']||[],waterRuleEffectiveDate:waterRule.effectiveDate,updatedAt:[rows['1.2'].created_at,rows['2.2'].created_at,waterRule.updatedAt].filter(Boolean).sort().at(-1)||null};
 }
 
 export async function snapshotDate(env,date){

@@ -43,6 +43,8 @@ test('missing and empty schedules are distinct and actual observations survive m
   assert.match(actual,/Світло <b>є<\/b> — підтверджено 31\.10\.2026 о 19:50/);
   const manual=render(a,null,null,{state:'off',source:'manual',updatedLabel:'20:15'});
   assert.match(manual,/Світла <b>немає<\/b> — вручну о 20:15/);
+  assert.match(render({...a,p62:[[0,600]]},null),/Світла <b>немає<\/b> — за графіком 6\.2/);
+  assert.match(render(a,null),/Світло — <b>немає даних/);
 });
 
 test('day rollover uses new dates and only shows tomorrow when its data exists',()=>{
@@ -172,11 +174,12 @@ test('public start, existing group links and legacy commands open their expected
   const powerToday=await message('💡 Графік світла');
   assert.match(powerToday.text,/Група 1\.2 · Світло для насосів<\/b>\n🟢 За графіком світло є всю добу./);
   assert.match(powerToday.text,/Зі світлом — <b>24 год<\/b> · Без світла — <b>0 хв/);
-  assert.match(powerToday.text,/Група 2\.2 · Світло вдома<\/b>\n⏳ Графік світла ще очікується./);
+  assert.match(powerToday.text,/Група 6\.2 · Лінія 2<\/b>\n⏳ Графік світла ще очікується./);
+  assert.match(powerToday.text,/Група 2\.2 · Лінія 1<\/b>\n⏳ Графік світла ще очікується./);
 
   const powerPartial=await callback('menu:power:tomorrow');
   assert.match(powerPartial.text,/Група 1\.2 · Світло для насосів<\/b>\n⏳ Графік світла ще очікується./);
-  assert.match(powerPartial.text,/Група 2\.2 · Світло вдома<\/b>\n🔴 За графіком без світла\n18:00–22:00 \(4 год\)/);
+  assert.match(powerPartial.text,/Група 2\.2 · Лінія 1<\/b>\n🔴 За графіком без світла\n18:00–22:00 \(4 год\)/);
 
   insert.run(tomorrow,'1.2','[[360,540]]');
   const insertPossible=sqlite.prepare('INSERT INTO schedule_possible(schedule_date,group_name,intervals_json) VALUES(?,?,?)');

@@ -6,9 +6,9 @@ import {
 const GROUPS=Array.from({length:6},(_,i)=>[(i+1)+'.1',(i+1)+'.2']).flat();
 const DATE='2026-10-16', TOMORROW='2026-10-17';
 const now=new Date('2026-10-16T12:00:00Z');
-function groups(one=[[360,540]],two=[[600,720]]) {
+function groups(one=[[360,540]],two=[[600,720]],line2=[[840,1170]]) {
   return Object.fromEntries(GROUPS.map(g=>[
-    g,g==='1.2'?one:g==='2.2'?two:[]
+    g,g==='1.2'?one:g==='2.2'?two:g==='6.2'?line2:[]
   ]));
 }
 function snapshot(today=groups(),tomorrow=groups([[0,60]],[[1080,1320]])) {
@@ -48,7 +48,7 @@ class FakeD1 {
           },
           async all(){
             if(sql.includes('FROM schedules')){
-              return {results:['1.2','2.2'].filter(g=>
+              return {results:['1.2','2.2','6.2'].filter(g=>
                 db.schedules.has(v[1]+':'+g)
               ).map(g=>({
                 group_name:g,
@@ -80,7 +80,7 @@ class FakeD1 {
     };
   }
   async batch(statements) {
-    assert.equal(statements.length,5);
+    assert.equal(statements.length,7);
     this.batches++;
     for(const {__sql:sql,__args:v} of statements) {
       if(sql.includes('INSERT INTO schedules'))
@@ -100,7 +100,7 @@ const run=(env,data)=>syncDtekSchedules(env,{now,fetcher:server(data),logger:sil
 assert.equal(DTEK_STATE_URL,
   'https://raw.githubusercontent.com/XOTT69/dtek/main/state/publications.json');
 assert.deepEqual(decodeDtekSnapshot(snapshot(),DATE),{
-  '1.2':[[360,540]],'2.2':[[600,720]]
+  '1.2':[[360,540]],'2.2':[[600,720]],'6.2':[[840,1170]]
 });
 {
   const state=snapshot();
@@ -110,7 +110,7 @@ assert.deepEqual(decodeDtekSnapshot(snapshot(),DATE),{
   };
   // New verified feed wins over the old correction baseline.
   assert.deepEqual(decodeDtekSnapshot(state,DATE),{
-    '1.2':[[480,660]],'2.2':[[1080,1320]]
+    '1.2':[[480,660]],'2.2':[[1080,1320]],'6.2':[[840,1170]]
   });
   const e=makeEnv();
   const imported=await run(e,state);
@@ -138,6 +138,7 @@ assert.equal(decodeDtekSnapshot(snapshot(groups([[0,60],[30,90]])),DATE),null);
   assert.equal(env.DB.changes.length,2);
   assert.equal(env.DB.schedules.get(DATE+':1.2'),'[[360,540]]');
   assert.equal(env.DB.schedules.get(DATE+':2.2'),'[[600,720]]');
+  assert.equal(env.DB.schedules.get(DATE+':6.2'),'[[840,1170]]');
   assert.equal(env.DB.schedules.get(TOMORROW+':1.2'),'[[0,60]]');
   assert.equal(env.DB.possible.get(DATE+':1.2'),'[]');
 
