@@ -8,11 +8,11 @@ import {sendWaterWidget,handleWaterWidgetQuery,ensureWaterWidgetWebhook,getWater
 const rule={intervals:[[360,540],[720,840],[1080,1320]],updatedAt:null};
 const day=water=>({date:'2026-11-20',water,fallback:rule.intervals,possible:[],updatedAt:null});
 
-test('water uses 1.2 alone, combines pump power and dated reserve hours',()=>{
-  const raw={rows:{'1.2':{intervals:[[0,720],[840,1080]]}},possible:{'1.2':[[900,960]]}};
+test('water uses 3.1 alone, combines pump power and dated reserve hours',()=>{
+  const raw={rows:{'3.1':{intervals:[[0,720],[840,1080]]}},possible:{'3.1':[[900,960]]}};
   assert.deepEqual(waterDay(raw,rule,'2026-11-20').water,[[360,540],[720,840],[1080,1440]]);
   assert.deepEqual(waterDay(raw,rule,'2026-11-20').possible,[[900,960]]);
-  assert.deepEqual(waterDay({rows:{'1.2':{intervals:[]}}},rule,'x').water,[[0,1440]]);
+  assert.deepEqual(waterDay({rows:{'3.1':{intervals:[]}}},rule,'x').water,[[0,1440]]);
   assert.equal(waterDay({rows:{}},rule,'x').water,null);
 });
 
@@ -53,7 +53,7 @@ function fixture(ready=true){
       if(sql.includes('on_count'))return {on_count:2,off_count:0};
       return null;
     },async all(){
-      if(sql.includes('FROM schedules WHERE'))return {results:[{group_name:'1.2',intervals_json:'[[0,360],[840,1080]]',created_at:'2026-11-20 10:00:00'}]};
+      if(sql.includes('FROM schedules WHERE'))return {results:[{group_name:'3.1',intervals_json:'[[0,360],[840,1080]]',created_at:'2026-11-20 10:00:00'}]};
       return {results:[]};
     },async run(){sqlCalls.push({sql,args:this.args});if(sql.startsWith('INSERT INTO app_settings'))settings.set(this.args[0],this.args[1]);return {meta:{changes:1}}}};
     return stmt;

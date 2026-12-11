@@ -1,4 +1,4 @@
-import {addDays,complement,inIntervals,localNow,normalize,total,union} from './lib.js';
+import {WATER_POWER_GROUP,addDays,complement,inIntervals,localNow,normalize,total,union} from './lib.js';
 import {getManualWaterStatus,getRawDay,getWaterRule} from './db.js';
 import {getCommunityWaterReports} from './water-reports.js';
 
@@ -7,9 +7,9 @@ export const packIntervals=xs=>normalize(xs).map(x=>x.map(n=>n.toString(36)).joi
 export const unpackIntervals=s=>s?s.split('.').map(x=>x.split('-').map(n=>parseInt(n,36))):[];
 
 export function waterDay(raw,rule,date){
-  const row=raw.rows?.['1.2'];
+  const row=raw.rows?.[WATER_POWER_GROUP];
   const water=row?union(complement(row.intervals),rule.intervals):null;
-  return {date,water,fallback:normalize(rule.intervals),possible:normalize(raw.possible?.['1.2']||[]),
+  return {date,water,fallback:normalize(rule.intervals),possible:normalize(raw.possible?.[WATER_POWER_GROUP]||[]),
     updatedAt:[row?.created_at,rule.updatedAt].filter(Boolean).sort().at(-1)||null};
 }
 

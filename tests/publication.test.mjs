@@ -22,7 +22,7 @@ test('water companion shows daily windows and totals while keeping fact and sche
   assert.match(text,/00:00–14:00 \(14 год\)\n16:00–22:30 \(6 год 30 хв\)\n<b>Разом за графіком — 20 год 30 хв/);
   assert.match(text,/Вода завтра · 2 листопада/);
   assert.match(text,/00:00–09:00 \(9 год\)\n12:00–22:00 \(10 год\)\n<b>Разом за графіком — 19 год/);
-  assert.doesNotMatch(text,/За словами мешканців|Найкраще|⚡💧|1\.2|00:00–12:00/);
+  assert.doesNotMatch(text,/За словами мешканців|Найкраще|⚡💧|3\.1|00:00–12:00/);
   const old=publicText('2026-11-01','2026-11-02',a,b,1200,null,null);
   assert.match(old,/Світло 2\.2/);
   assert.match(old,/Найкраще/);
@@ -51,7 +51,7 @@ test('day rollover uses new dates and only shows tomorrow when its data exists',
   const next=waterPublicText('2026-11-02','2026-11-03',b,null,0,null,null);
   assert.match(next,/Вода сьогодні · 2 листопада/);
   assert.doesNotMatch(next,/1 листопада|Вода завтра|3 листопада/);
-  const uncertain=render({...a,possible12:[[1200,1230]]},null);
+  const uncertain=render({...a,pumpPossibleOutages:[[1200,1230]]},null);
   assert.match(uncertain,/Можливі зміни подачі води/);
 });
 
@@ -85,9 +85,10 @@ test('automatic refresh edits the stored text message, skips unchanged content a
   const {sqlite,env}=await publicationFixture(t);
   const today=localNow().date,tomorrow=addDays(today,1);
   const insert=sqlite.prepare("INSERT INTO schedules(chat_id,schedule_date,group_name,mode,intervals_json) VALUES('__GLOBAL__',?,?,'off',?)");
-  for(const [date,off12,off22] of [[today,[[840,960],[1350,1440]],[[720,1170]]],
+  for(const [date,pumpOutages,off22] of [[today,[[840,960],[1350,1440]],[[720,1170]]],
     [tomorrow,[[540,720],[1320,1440]],[[720,990],[1170,1260]]]]){
-    insert.run(date,'1.2',JSON.stringify(off12));insert.run(date,'2.2',JSON.stringify(off22));
+    insert.run(date,'1.2','[]'); // The previous pump group must not drive water.
+    insert.run(date,'3.1',JSON.stringify(pumpOutages));insert.run(date,'2.2',JSON.stringify(off22));
   }
   sqlite.prepare("INSERT INTO publications(group_chat_id,message_id,bot_username,last_text,photo_message_id) VALUES('-1001',111,'test_bot','previous long layout',1237)").run();
   sqlite.prepare("INSERT INTO publications(group_chat_id,message_id,bot_username,last_text) VALUES('-1002',222,'test_bot','previous long layout')").run();
@@ -102,13 +103,15 @@ test('automatic refresh edits the stored text message, skips unchanged content a
   assert.equal((await refreshOnePublication(env,'-1001')).ok,true);
   assert.match(requests[0].text,/Резервний графік води · з 15\.10\.2026/);
   assert.match(requests[0].text,/06:00–09:00 · 12:00–14:00 · 18:00–22:00/);
+  assert.match(requests[0].text,/00:00–14:00 \(14 \p{L}+\)/u);
+  assert.doesNotMatch(requests[0].text,/00:00–24:00/);
   assert.equal(requests[0].message_id,111);
   assert.deepEqual(requests[0].reply_markup.inline_keyboard.flat().map(button=>button.url),[
     'https://t.me/test_bot?start=chabany','https://t.me/test_bot?start=water-report'
   ]);
   assert.equal((await refreshOnePublication(env,'-1001')).unchanged,true);
   assert.equal(requests.length,1);
-  sqlite.prepare("UPDATE schedules SET intervals_json='[]' WHERE schedule_date=? AND group_name='1.2'").run(today);
+  sqlite.prepare("UPDATE schedules SET intervals_json='[]' WHERE schedule_date=? AND group_name='3.1'").run(today);
   await refreshOnePublication(env,'-1001');
   assert.match(requests.at(-1).text,/00:00–24:00 \(24 год\)\n<b>Разом за графіком — 24 год/);
   sqlite.prepare("UPDATE power_events SET state='off' WHERE event_date=?").run(today);
@@ -128,7 +131,7 @@ test('public start, existing group links and legacy commands open their expected
   const today=localNow().date;
   const tomorrow=addDays(today,1);
   const insert=sqlite.prepare("INSERT INTO schedules(chat_id,schedule_date,group_name,mode,intervals_json) VALUES('__GLOBAL__',?,?,'off',?)");
-  insert.run(today,'1.2','[]');
+  insert.run(today,'3.1','[]');
   insert.run(tomorrow,'2.2','[[1080,1320]]');
   const sendCalls=[];
   const realFetch=globalThis.fetch;
@@ -172,18 +175,18 @@ test('public start, existing group links and legacy commands open their expected
   assert.match(nextWater.text,/Графік води ще очікується/);
 
   const powerToday=await message('💡 Графік світла');
-  assert.match(powerToday.text,/Група 1\.2 · Світло для насосів<\/b>\n🟢 За графіком світло є всю добу./);
+  assert.match(powerToday.text,/Група 3\.1 · Світло для насосів<\/b>\n🟢 За графіком світло є всю добу./);
   assert.match(powerToday.text,/Зі світлом — <b>24 год<\/b> · Без світла — <b>0 хв/);
   assert.match(powerToday.text,/Група 6\.2 · Лінія 2<\/b>\n⏳ Графік світла ще очікується./);
   assert.match(powerToday.text,/Група 2\.2 · Лінія 1<\/b>\n⏳ Графік світла ще очікується./);
 
   const powerPartial=await callback('menu:power:tomorrow');
-  assert.match(powerPartial.text,/Група 1\.2 · Світло для насосів<\/b>\n⏳ Графік світла ще очікується./);
+  assert.match(powerPartial.text,/Група 3\.1 · Світло для насосів<\/b>\n⏳ Графік світла ще очікується./);
   assert.match(powerPartial.text,/Група 2\.2 · Лінія 1<\/b>\n🔴 За графіком без світла\n18:00–22:00 \(4 год\)/);
 
-  insert.run(tomorrow,'1.2','[[360,540]]');
+  insert.run(tomorrow,'3.1','[[360,540]]');
   const insertPossible=sqlite.prepare('INSERT INTO schedule_possible(schedule_date,group_name,intervals_json) VALUES(?,?,?)');
-  insertPossible.run(tomorrow,'1.2','[[600,660]]');
+  insertPossible.run(tomorrow,'3.1','[[600,660]]');
   insertPossible.run(tomorrow,'2.2','[[840,870]]');
   const power=await callback('menu:power:tomorrow');
   assert.equal(power.message_id,42);

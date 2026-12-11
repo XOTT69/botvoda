@@ -1,14 +1,14 @@
 import {
   GLOBAL_SCOPE,getRawDay,getSetting,setSetting,saveHistory,logChange
 } from './db.js';
-import {addDays,localNow} from './lib.js';
+import {WATER_POWER_GROUP,addDays,localNow} from './lib.js';
 
 export const DTEK_STATE_URL =
   'https://raw.githubusercontent.com/XOTT69/dtek/main/state/publications.json';
 const GROUPS = Array.from({length:6},(_,i)=>[
   (i+1)+'.1',(i+1)+'.2'
 ]).flat();
-const TARGET_GROUPS = ['1.2','2.2','6.2'];
+const TARGET_GROUPS = [WATER_POWER_GROUP,'2.2','6.2'];
 const MAX_BYTES = 300_000;
 
 function validIntervals(value) {
@@ -49,7 +49,7 @@ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 
 /**
  * Poll the public DTEK repository rather than parsing Telegram posts.
- * Import 1.2 for the water rule, 2.2 for existing calculations,
+ * Import the pump group for the water rule, 2.2 for existing calculations,
  * and 6.2 for the line 2 channel photo.
  * Do not change the separate water fallback rule or actual power events.
  */
@@ -124,8 +124,8 @@ export async function syncDtekSchedules(env,{
     await env.DB.batch(statements);
     updated.push(date);
     logger.log('Synced DTEK confirmed schedules for '+date+
-      ': groups 1.2, 2.2, 6.2');
-    await logChange(env,date,'🤖 Автооновлення ДТЕК: групи 1.2, 2.2 і 6.2');
+      ': groups '+TARGET_GROUPS.join(', '));
+    await logChange(env,date,'🤖 Автооновлення ДТЕК: групи ' + TARGET_GROUPS.join(', '));
   }
   // Operational heartbeat: confirms that the live Worker read and validated
   // the upstream JSON, even if DTEK has not published tomorrow yet.

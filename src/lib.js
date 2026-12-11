@@ -1,4 +1,5 @@
 export const DAY=1440;
+export const WATER_POWER_GROUP='3.1';
 export const DEFAULT_WATER=[[360,600],[720,840],[1080,1440]];
 
 export function normalize(xs=[]){
@@ -74,7 +75,7 @@ export function parsePowerMessage(text=''){
   const kind=/зміни\s+у\s+графіку/iu.test(text)?'changes':'full';
   const items=[];
   for(const s of sections(text)){
-    if(s.group!=='1.2'&&s.group!=='2.2')continue;
+    if(s.group!==WATER_POWER_GROUP&&s.group!=='2.2')continue;
     let body=s.body;
     if(kind==='changes'){
       const i=body.search(/стало\s*:/iu);
@@ -87,12 +88,12 @@ export function parsePowerMessage(text=''){
   return items.length?{date,mode:'off',kind,items}:null;
 }
 
-export function availability(power12,power22,fallback=DEFAULT_WATER){
-  const water=union(power12,fallback);
+export function availability(pumpPower,power22,fallback=DEFAULT_WATER){
+  const water=union(pumpPower,fallback);
   const both=intersect(water,power22);
   let best=null;
   for(const x of both)if(!best||x[1]-x[0]>best[1]-best[0])best=x;
-  return {water,both,best,power12:normalize(power12),power22:normalize(power22)};
+  return {water,both,best,pumpPower:normalize(pumpPower),power22:normalize(power22)};
 }
 
 export function statusAt(a,minute){
