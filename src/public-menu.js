@@ -34,9 +34,9 @@ export async function showPublicHome(env,chat){
     next=turnsOn?`Наступна подача за графіком — <b>${when}</b>`:`Завершення подачі за графіком — <b>${when}</b>`;
   }
 
-  const powerRow=raw.rows['2.2'];
+  const powerRow=raw.rows['6.2'];
   let powerStatus=powerRow
-    ?`💡 <b>${present(!inIntervals(powerRow.intervals,minute),'Світло','Світла')}</b> · за графіком`
+    ?`💡 <b>${present(!inIntervals(powerRow.intervals,minute),'Світло','Світла')}</b> · за графіком 6.2 (лінія 2)`
     :'💡 <b>Поточний стан світла невідомий</b>';
   if(power.source==='manual'){
     const time=fmtUpdated(power.updatedAt);
@@ -102,7 +102,8 @@ export async function showPublicSchedule(env,chat,kind,day='today',msgId=null){
     text=`💡 <b>Графік світла</b>\n📅 ${label} · ${humanDate(date)}\n\n`+
       [
         powerGroup('1.2','Світло для насосів',raw),
-        powerGroup('2.2','Світло вдома',raw)
+        powerGroup('2.2','Лінія 1',raw),
+        powerGroup('6.2','Лінія 2',raw)
       ].join('\n\n');
   }
   const buttons=scheduleButtons(kind,day);

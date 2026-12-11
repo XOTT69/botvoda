@@ -107,7 +107,10 @@ export function waterPublicText(today,tomorrow,todayData,tomorrowData,minute,tod
     }
     const on=powerStatus.state==='on';
     power=`💡 ${statusIcon(on)} ${on?'Світло':'Світла'} ${stateLabel(on)} — ${source}`;
-  }else if(scheduled)power=`💡 ${statusIcon(scheduled.power)} ${scheduled.power?'Світло':'Світла'} ${stateLabel(scheduled.power)} — за графіком`;
+  }else if(todayData?.p62){
+    const on=inIntervals(todayData.p62,minute);
+    power=`💡 ${statusIcon(on)} ${on?'Світло':'Світла'} ${stateLabel(on)} — за графіком 6.2 (лінія 2)`;
+  }
 
   const dateLabel=date=>new Intl.DateTimeFormat('uk-UA',{timeZone:'UTC',day:'numeric',month:'long'}).format(new Date(date+'T12:00:00Z'));
   const waterDay=(label,date,data)=>{
@@ -143,7 +146,7 @@ export function waterPublicText(today,tomorrow,todayData,tomorrowData,minute,tod
       ?` · з ${humanDate(waterRule.effectiveDate)}`:'';
     text+=`\n\n🔋 <b>Резервний графік води${date}</b>\nДіє під час відключення світла в групі <b>1.2</b>\n<b>${formatIntervals(waterRule.intervals)}</b>`;
   }
-  return text+'\n\nℹ️ Фактична наявність води може відрізнятися від графіка.\n\n⚡ <b>Графік світла 2.2 — на закріпленій картинці.</b>\n🔔 <b>Деталі й нагадування — у боті.</b>';
+  return text+'\n\nℹ️ Фактична наявність води може відрізнятися від графіка.\n\n⚡ <b>Графік світла 6.2 (лінія 2) — на закріпленій картинці.</b>\n🔔 <b>Деталі й нагадування — у боті.</b>';
 }
 
 export function summaryText(label,date,a){

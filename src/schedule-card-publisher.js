@@ -35,10 +35,10 @@ export function cardTelegram(env,chat,fetchFn=fetch){
       form.set('reply_markup',JSON.stringify({inline_keyboard:[]}));
       if(method==='sendPhoto'){
         form.set('disable_notification','true');
-        form.set('photo',new Blob([image],{type:'image/png'}),'schedule-2-2.png');
+        form.set('photo',new Blob([image],{type:'image/png'}),'schedule-line-2-6-2.png');
       }else{
         form.set('media',JSON.stringify({type:'photo',media:'attach://graphic'}));
-        form.set('graphic',new Blob([image],{type:'image/png'}),'schedule-2-2.png');
+        form.set('graphic',new Blob([image],{type:'image/png'}),'schedule-line-2-6-2.png');
       }
     }
     const response=await fetchFn(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`,{
@@ -126,10 +126,10 @@ export async function publishScheduleCard(env,row){
   const target=selectCardTarget(linked.results||[],env.SCHEDULE_CARD_CHAT_ID);
   if(String(row.group_chat_id)!==target)return {ok:true,skipped:true,otherChat:true};
   const now=new Date(),today=localNow(now,'Europe/Kyiv').date;
-  // Use confirmed 2.2 directly: the water subgroup 1.2 must not decide
+  // Use confirmed 6.2 directly: the water subgroup 1.2 must not decide
   // whether a valid power timetable can appear in this card.
   const [a,b]=await Promise.all([getRawDay(env,today),getRawDay(env,addDays(today,1))]);
-  const payload=cardPayload(a.rows['2.2']?.intervals??null,b.rows['2.2']?.intervals??null,now);
+  const payload=cardPayload(a.rows['6.2']?.intervals??null,b.rows['6.2']?.intervals??null,now);
   if(!env.SCHEDULE_CARD_RENDERER)throw new Error('Missing PNG renderer binding');
   const renderer=env.SCHEDULE_CARD_RENDERER.get(env.SCHEDULE_CARD_RENDERER.idFromName('schedule-2.2'));
   return runCardPublication({store:photoStore(env,String(row.group_chat_id)),payload,
